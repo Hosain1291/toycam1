@@ -1,0 +1,827 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Toycam</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+
+:root {
+  --gb-lime: #9BBC0F;
+  --gb-lime2: #8BAC0F;
+  --gb-darkgreen: #306230;
+  --gb-black: #0F380F;
+  --gb-body: #b8c090;
+  --gb-body2: #9aab74;
+  --gb-body3: #7a8a55;
+  --gb-shadow: #4a5a30;
+  --gb-red: #c0392b;
+  --gb-blue: #1a2a8c;
+  --gb-purple: #6b2fa0;
+}
+
+* { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; touch-action:manipulation; }
+
+html, body {
+  width:100%; height:100%;
+  overflow:hidden;
+  background:#1a1a1a;
+  font-family:'Press Start 2P', monospace;
+}
+
+/* ── FULL-SCREEN GAMEBOY ── */
+#gb {
+  position:fixed; inset:0;
+  display:flex; flex-direction:column;
+  background: linear-gradient(160deg, #c8d4a0 0%, #b0bc82 40%, #9aab74 100%);
+  overflow:hidden;
+}
+
+/* ── TOP SECTION: screen area ── */
+#gbTop {
+  flex: 0 0 auto;
+  background: linear-gradient(180deg, #b0bc82 0%, #9aab74 100%);
+  padding: 8px 12px 6px;
+  box-shadow: inset 0 -3px 6px rgba(0,0,0,0.2);
+  position: relative;
+}
+
+.gb-logo-row {
+  display:flex; align-items:center; justify-content:space-between;
+  margin-bottom:5px;
+}
+.gb-brand {
+  font-size:8px; color:var(--gb-shadow);
+  letter-spacing:3px; text-transform:uppercase;
+}
+.gb-dot {
+  width:7px; height:7px; border-radius:50%;
+  background: radial-gradient(circle at 35% 35%, #ff6090, #cc1050);
+  box-shadow: 0 0 4px rgba(200,0,80,0.6);
+}
+
+/* Screen frame */
+#screenFrame {
+  background: #1a1e28;
+  border-radius: 8px 8px 4px 4px;
+  padding: 8px 8px 6px;
+  box-shadow:
+    inset 0 4px 10px rgba(0,0,0,0.9),
+    inset 0 0 0 1px rgba(0,0,0,0.6),
+    0 2px 0 rgba(255,255,255,0.15);
+  position:relative;
+}
+
+.screen-label-row {
+  display:flex; align-items:center; justify-content:center; gap:6px;
+  margin-bottom:4px;
+}
+.screen-led {
+  width:6px; height:6px; border-radius:50%;
+  background: #00ff44;
+  box-shadow: 0 0 6px #00ff44;
+  animation: ledPulse 2s infinite;
+}
+.screen-led.off { background:#333; box-shadow:none; animation:none; }
+@keyframes ledPulse { 0%,100%{opacity:1} 50%{opacity:0.5} }
+.screen-label-txt {
+  font-size:6px; color:#556; letter-spacing:2px;
+}
+
+/* The actual screen */
+#screenWrap {
+  position:relative;
+  width:100%;
+  aspect-ratio:4/3;
+  background:var(--gb-black);
+  border-radius:3px;
+  overflow:hidden;
+}
+#screenWrap.ratio-169 { aspect-ratio:16/9; }
+#screenWrap.ratio-11  { aspect-ratio:1/1; }
+
+#videoCanvas {
+  width:100%; height:100%;
+  display:block;
+  image-rendering:pixelated;
+  image-rendering:crisp-edges;
+}
+#hiddenVid { display:none; position:absolute; }
+
+.scanlines {
+  position:absolute; inset:0; pointer-events:none; z-index:5;
+  background: repeating-linear-gradient(
+    0deg,
+    transparent 0px, transparent 3px,
+    rgba(0,0,0,0.07) 3px, rgba(0,0,0,0.07) 4px
+  );
+  border-radius:3px;
+}
+.vignette {
+  position:absolute; inset:0; pointer-events:none; z-index:6;
+  background: radial-gradient(ellipse at center,
+    transparent 60%, rgba(0,0,0,0.5) 100%);
+  border-radius:3px;
+}
+
+/* HUD overlays */
+#recHud {
+  position:absolute; top:6px; left:8px; z-index:10;
+  display:none; align-items:center; gap:4px; pointer-events:none;
+}
+#recHud.on { display:flex; }
+.rec-dot { width:8px;height:8px;border-radius:50%;background:#f00;animation:blink 1s infinite; }
+.rec-txt { font-size:7px; color:#f00; font-family:'Press Start 2P'; }
+@keyframes blink{0%,100%{opacity:1}50%{opacity:0}}
+
+#infoHud {
+  position:absolute; bottom:5px; left:5px; right:5px; z-index:10;
+  display:flex; justify-content:space-between; pointer-events:none;
+}
+.hud-tag {
+  font-size:9px; font-family:monospace;
+  background:rgba(0,0,0,0.55); color:rgba(255,255,220,0.9);
+  padding:1px 5px; border-radius:2px;
+}
+
+#flashEl {
+  position:absolute; inset:0; z-index:20;
+  background:#fff; opacity:0; pointer-events:none; border-radius:3px;
+  transition:opacity 0.05s;
+}
+#flashEl.on { opacity:0.95; }
+
+/* Permission screen */
+#permScreen {
+  position:absolute; inset:0; z-index:30;
+  background:var(--gb-black);
+  display:flex; flex-direction:column;
+  align-items:center; justify-content:center;
+  gap:10px; border-radius:3px;
+  padding:16px;
+}
+#permScreen h2 {
+  font-size:12px; color:var(--gb-lime);
+  letter-spacing:4px;
+}
+#permScreen p {
+  font-size:7px; color:var(--gb-lime2);
+  text-align:center; line-height:2.2;
+}
+#permScreen .perm-icon {
+  font-size:28px; margin-bottom:4px;
+}
+#permAllowBtn {
+  font-family:'Press Start 2P'; font-size:8px;
+  background:var(--gb-lime); color:var(--gb-black);
+  border:none; border-radius:4px;
+  padding:10px 16px; cursor:pointer; margin-top:6px;
+  box-shadow: 0 3px 0 var(--gb-darkgreen);
+  transition: all 0.1s;
+}
+#permAllowBtn:active { transform:translateY(2px); box-shadow:0 1px 0 var(--gb-darkgreen); }
+
+/* Error screen */
+#errScreen {
+  position:absolute; inset:0; z-index:30;
+  background:var(--gb-black);
+  display:none; flex-direction:column;
+  align-items:center; justify-content:center;
+  gap:8px; border-radius:3px; padding:16px;
+}
+#errScreen p { font-size:6px; color:#f66; text-align:center; line-height:2; }
+#errRetryBtn {
+  font-family:'Press Start 2P'; font-size:7px;
+  background:#f66; color:#fff; border:none;
+  border-radius:3px; padding:8px 12px; cursor:pointer; margin-top:4px;
+}
+
+/* ── BOTTOM SECTION: controls ── */
+#gbBottom {
+  flex:1;
+  display:flex; flex-direction:column;
+  padding:6px 10px 8px;
+  gap:5px;
+  min-height:0;
+  overflow:hidden;
+}
+
+/* Filter row */
+.filter-row {
+  display:flex; justify-content:center; gap:4px;
+}
+.fBtn {
+  font-family:'Press Start 2P'; font-size:5px;
+  padding:4px 6px;
+  border:2px solid var(--gb-shadow);
+  border-radius:3px;
+  background:var(--gb-body3); color:var(--gb-black);
+  box-shadow:1px 2px 0 var(--gb-shadow);
+  cursor:pointer; flex:1; max-width:52px; text-align:center;
+}
+.fBtn.on {
+  background:var(--gb-black); color:var(--gb-lime);
+  box-shadow:inset 0 1px 3px rgba(0,0,0,0.5);
+}
+.fBtn:active { transform:translateY(1px); box-shadow:0 0 0 var(--gb-shadow); }
+
+/* Ratio + Zoom row */
+.rz-row {
+  display:flex; justify-content:center; gap:3px; align-items:center;
+}
+.rzBtn {
+  font-family:'Press Start 2P'; font-size:5px;
+  padding:3px 5px;
+  border:2px solid var(--gb-shadow);
+  border-radius:3px;
+  background:var(--gb-body3); color:var(--gb-black);
+  box-shadow:1px 2px 0 var(--gb-shadow);
+  cursor:pointer;
+}
+.rzBtn.on {
+  background:var(--gb-black); color:var(--gb-lime);
+  box-shadow:inset 0 1px 2px rgba(0,0,0,0.5);
+}
+.rzBtn:active { transform:translateY(1px); }
+.rz-sep { font-size:10px; color:var(--gb-shadow); margin:0 2px; }
+
+/* Middle controls row: dpad + info + dial */
+.mid-row {
+  display:flex; justify-content:space-between; align-items:center;
+  gap:4px; flex:1; min-height:0;
+}
+
+/* D-PAD */
+.dpad-wrap { display:flex; flex-direction:column; align-items:center; gap:2px; }
+.dpad-lbl { font-size:5px; color:var(--gb-shadow); }
+.dpad {
+  display:grid;
+  grid-template-columns:30px 30px 30px;
+  grid-template-rows:30px 30px 30px;
+}
+.dp {
+  background:var(--gb-black); color:var(--gb-lime);
+  border:none; cursor:pointer;
+  display:flex; align-items:center; justify-content:center;
+  font-size:10px; font-family:'Press Start 2P';
+}
+.dp.up    { grid-column:2;grid-row:1; border-radius:4px 4px 0 0; }
+.dp.left  { grid-column:1;grid-row:2; border-radius:4px 0 0 4px; }
+.dp.ctr   { grid-column:2;grid-row:2; background:#2a2a2a; cursor:default; }
+.dp.right { grid-column:3;grid-row:2; border-radius:0 4px 4px 0; }
+.dp.down  { grid-column:2;grid-row:3; border-radius:0 0 4px 4px; }
+.dp:active { opacity:0.6; }
+.dpad-val { font-size:7px; color:var(--gb-black); margin-top:1px; }
+
+/* Center info panel */
+.info-panel {
+  flex:1; display:flex; flex-direction:column;
+  align-items:center; justify-content:center; gap:4px;
+}
+.info-panel-title { font-size:5px; color:var(--gb-shadow); }
+.flip-btn {
+  font-family:'Press Start 2P'; font-size:6px;
+  padding:6px 8px;
+  border:2px solid var(--gb-shadow);
+  border-radius:4px;
+  background:var(--gb-body3); color:var(--gb-black);
+  box-shadow:1px 2px 0 var(--gb-shadow);
+  cursor:pointer; text-align:center; width:100%;
+}
+.flip-btn:active { transform:translateY(1px); box-shadow:none; }
+.start-sel {
+  display:flex; gap:6px; justify-content:center;
+  margin-top:2px;
+}
+.ss-btn {
+  display:flex; flex-direction:column; align-items:center; gap:2px;
+  background:none; border:none; cursor:pointer;
+}
+.ss-pill {
+  width:36px; height:12px;
+  background:var(--gb-shadow);
+  border-radius:6px;
+  box-shadow:0 2px 0 rgba(0,0,0,0.4);
+  transform:rotate(-20deg);
+}
+.ss-pill:active { box-shadow:none; transform:rotate(-20deg) translateY(2px); }
+.ss-lbl { font-size:5px; color:var(--gb-shadow); }
+
+/* DIAL */
+.dial-wrap { display:flex; flex-direction:column; align-items:center; gap:2px; }
+.dial-lbl { font-size:5px; color:var(--gb-shadow); }
+.dial {
+  width:58px; height:58px; border-radius:50%;
+  background: radial-gradient(circle at 38% 32%, #666, #1a1a1a);
+  border:3px solid var(--gb-black);
+  box-shadow:
+    0 4px 8px rgba(0,0,0,0.5),
+    inset 0 1px 3px rgba(255,255,255,0.1);
+  cursor:grab; position:relative; touch-action:none;
+}
+.dial:active { cursor:grabbing; }
+.dial-notch {
+  position:absolute; top:5px; left:50%;
+  width:4px; height:14px;
+  background:var(--gb-lime);
+  border-radius:2px;
+  transform: translateX(-50%);
+  transform-origin: 50% calc(100% + 14px);
+}
+.dial-val { font-size:7px; color:var(--gb-black); margin-top:1px; }
+
+/* Bottom action row: AB buttons */
+.action-row {
+  display:flex; justify-content:space-between; align-items:flex-end;
+  padding:0 4px;
+}
+
+.ab-group {
+  display:flex; gap:8px; align-items:flex-end;
+}
+.ab-item { display:flex; flex-direction:column; align-items:center; gap:2px; }
+.ab-lbl { font-size:5px; color:var(--gb-shadow); }
+
+.btn-a {
+  width:50px; height:50px; border-radius:50%;
+  background: radial-gradient(circle at 35% 30%, #e84040, var(--gb-red));
+  border:none; cursor:pointer; color:#fff;
+  font-family:'Press Start 2P'; font-size:9px;
+  box-shadow:0 5px 0 #7a0a0a, inset 0 1px 0 rgba(255,255,255,0.3);
+  transition:all 0.08s;
+}
+.btn-a:active { box-shadow:0 2px 0 #7a0a0a; transform:translateY(3px); }
+
+.btn-b {
+  width:42px; height:42px; border-radius:50%;
+  background: radial-gradient(circle at 35% 30%, #3a5adf, var(--gb-blue));
+  border:none; cursor:pointer; color:#fff;
+  font-family:'Press Start 2P'; font-size:8px;
+  box-shadow:0 4px 0 #0a0a5a, inset 0 1px 0 rgba(255,255,255,0.2);
+  transition:all 0.08s; margin-bottom:4px;
+}
+.btn-b:active { box-shadow:0 1px 0 #0a0a5a; transform:translateY(3px); }
+
+/* Speaker grille */
+.speaker {
+  display:flex; gap:3px; align-items:flex-end; margin-bottom:6px;
+}
+.speaker-dot {
+  width:4px; border-radius:2px;
+  background:var(--gb-shadow);
+  box-shadow:inset 0 1px 2px rgba(0,0,0,0.4);
+}
+
+/* Bottom ridge */
+.gb-ridge {
+  flex:0 0 8px;
+  background: linear-gradient(180deg, var(--gb-body3) 0%, var(--gb-shadow) 100%);
+  border-radius:0 0 40% 40% / 0 0 20px 20px;
+  box-shadow:0 3px 8px rgba(0,0,0,0.3);
+}
+
+/* TOAST */
+#toast {
+  position:fixed; bottom:16px; left:50%; transform:translateX(-50%);
+  background:rgba(0,0,0,0.88); color:var(--gb-lime);
+  font-family:'Press Start 2P'; font-size:7px;
+  padding:8px 14px; border-radius:4px;
+  z-index:999; opacity:0; transition:opacity 0.3s;
+  pointer-events:none; text-align:center; line-height:2;
+  white-space:nowrap;
+}
+#toast.on { opacity:1; }
+</style>
+</head>
+<body>
+
+<div id="gb">
+
+  <!-- TOP: screen -->
+  <div id="gbTop">
+    <div class="gb-logo-row">
+      <span class="gb-brand">● TOYCAM</span>
+      <div class="gb-dot"></div>
+    </div>
+
+    <div id="screenFrame">
+      <div class="screen-label-row">
+        <div class="screen-led off" id="screenLed"></div>
+        <span class="screen-label-txt">DOT MATRIX WITH STEREO SOUND</span>
+      </div>
+
+      <div id="screenWrap">
+        <canvas id="videoCanvas"></canvas>
+        <video id="hiddenVid" playsinline autoplay muted></video>
+        <div class="scanlines"></div>
+        <div class="vignette"></div>
+        <div id="flashEl"></div>
+
+        <div id="recHud">
+          <div class="rec-dot"></div>
+          <span class="rec-txt">REC</span>
+        </div>
+        <div id="infoHud">
+          <span class="hud-tag" id="hudFilter">GB</span>
+          <span class="hud-tag" id="hudPx">8px</span>
+          <span class="hud-tag" id="hudZoom">1x</span>
+        </div>
+
+        <!-- Permission screen -->
+        <div id="permScreen">
+          <div class="perm-icon">📷</div>
+          <h2>TOYCAM</h2>
+          <p>카메라 권한이 필요합니다<br>아래 버튼을 눌러<br>카메라를 시작하세요</p>
+          <button id="permAllowBtn">▶ 카메라 허용</button>
+        </div>
+
+        <!-- Error screen -->
+        <div id="errScreen">
+          <p id="errMsg">카메라를 열 수 없습니다</p>
+          <button id="errRetryBtn">다시 시도</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- BOTTOM: controls -->
+  <div id="gbBottom">
+
+    <!-- Filters -->
+    <div class="filter-row">
+      <button class="fBtn on" data-f="gb">GB</button>
+      <button class="fBtn" data-f="bw">B&W</button>
+      <button class="fBtn" data-f="color">CLR</button>
+      <button class="fBtn" data-f="vhs">VHS</button>
+      <button class="fBtn" data-f="crt">CRT</button>
+    </div>
+
+    <!-- Ratio + Zoom -->
+    <div class="rz-row">
+      <button class="rzBtn on" data-ratio="4:3">4:3</button>
+      <button class="rzBtn" data-ratio="16:9">16:9</button>
+      <button class="rzBtn" data-ratio="1:1">1:1</button>
+      <span class="rz-sep">|</span>
+      <button class="rzBtn on" data-zoom="1">1x</button>
+      <button class="rzBtn" data-zoom="2">2x</button>
+      <button class="rzBtn" data-zoom="4">4x</button>
+    </div>
+
+    <!-- Middle: dpad + info + dial -->
+    <div class="mid-row">
+
+      <!-- D-PAD -->
+      <div class="dpad-wrap">
+        <span class="dpad-lbl">PIXEL</span>
+        <div class="dpad">
+          <button class="dp up"    id="dpU">▲</button>
+          <button class="dp left"  id="dpL">◄</button>
+          <button class="dp ctr"   id="dpC"></button>
+          <button class="dp right" id="dpR">►</button>
+          <button class="dp down"  id="dpD">▼</button>
+        </div>
+        <span class="dpad-val" id="dpVal">8px</span>
+      </div>
+
+      <!-- Center panel -->
+      <div class="info-panel">
+        <span class="info-panel-title">TOYCAM</span>
+        <button class="flip-btn" id="flipBtn">⟳ 전환</button>
+        <div class="start-sel">
+          <div class="ss-btn" id="selBtn">
+            <div class="ss-pill"></div>
+            <span class="ss-lbl">SELECT</span>
+          </div>
+          <div class="ss-btn" id="stBtn">
+            <div class="ss-pill"></div>
+            <span class="ss-lbl">START</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- DIAL -->
+      <div class="dial-wrap">
+        <span class="dial-lbl">PIXEL</span>
+        <div class="dial" id="dial">
+          <div class="dial-notch" id="dialNotch"></div>
+        </div>
+        <span class="dial-val" id="dialVal">8</span>
+      </div>
+
+    </div>
+
+    <!-- Action row -->
+    <div class="action-row">
+      <div class="speaker">
+        <div class="speaker-dot" style="height:16px"></div>
+        <div class="speaker-dot" style="height:20px"></div>
+        <div class="speaker-dot" style="height:24px"></div>
+        <div class="speaker-dot" style="height:22px"></div>
+        <div class="speaker-dot" style="height:16px"></div>
+      </div>
+      <div class="ab-group">
+        <div class="ab-item">
+          <button class="btn-b" id="recBtn">■</button>
+          <span class="ab-lbl">REC</span>
+        </div>
+        <div class="ab-item">
+          <button class="btn-a" id="snapBtn">📷</button>
+          <span class="ab-lbl">SNAP</span>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <div class="gb-ridge"></div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+// ── State ──
+let filter = 'gb', px = 8, zoom = 1, ratio = '4:3', facing = 'environment';
+let stream = null, recording = false, mediaRec = null, chunks = [];
+let offC, offX, animId;
+let dialAngle = 0, dialDrag = false, dialY0 = 0, dialA0 = 0;
+
+const PX = [8,16,24,32];
+const GB_PAL = [[15,56,15],[48,98,48],[139,172,15],[155,188,15]];
+
+const canvas   = document.getElementById('videoCanvas');
+const ctx      = canvas.getContext('2d');
+const vid      = document.getElementById('hiddenVid');
+const perm     = document.getElementById('permScreen');
+const err      = document.getElementById('errScreen');
+const errMsg   = document.getElementById('errMsg');
+const recHud   = document.getElementById('recHud');
+const flash    = document.getElementById('flashEl');
+const led      = document.getElementById('screenLed');
+const hudF     = document.getElementById('hudFilter');
+const hudPx    = document.getElementById('hudPx');
+const hudZ     = document.getElementById('hudZoom');
+const dialEl   = document.getElementById('dial');
+const notch    = document.getElementById('dialNotch');
+const dialValEl= document.getElementById('dialVal');
+const dpVal    = document.getElementById('dpVal');
+const recBtn   = document.getElementById('recBtn');
+const wrap     = document.getElementById('screenWrap');
+
+// ── Toast ──
+let toastTimer;
+function toast(msg, ms=2200){
+  const t=document.getElementById('toast');
+  t.innerHTML=msg; t.classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>t.classList.remove('on'),ms);
+}
+
+// ── Camera ──
+async function startCam(){
+  try {
+    if(stream) stream.getTracks().forEach(t=>t.stop());
+    stream = await navigator.mediaDevices.getUserMedia({
+      video:{ facingMode:facing, width:{ideal:1920}, height:{ideal:1080} },
+      audio:false
+    });
+    vid.srcObject = stream;
+    await vid.play();
+    perm.style.display='none';
+    err.style.display='none';
+    led.classList.remove('off');
+    offC = document.createElement('canvas');
+    offX = offC.getContext('2d');
+    if(animId) cancelAnimationFrame(animId);
+    render();
+    toast('📷 카메라 ON');
+  } catch(e){
+    perm.style.display='none';
+    err.style.display='flex';
+    errMsg.textContent = '오류: '+e.message;
+    led.classList.add('off');
+    console.error(e);
+  }
+}
+
+function now(){
+  const d=new Date(), p=n=>String(n).padStart(2,'0');
+  return `${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+}
+
+// ── Render loop ──
+function render(){
+  if(vid.readyState<2){ animId=requestAnimationFrame(render); return; }
+  const dw=wrap.clientWidth, dh=wrap.clientHeight;
+  canvas.width=dw; canvas.height=dh;
+
+  // pixel block size (1920-relative)
+  const blockW = Math.max(2, Math.round(dw * px / 480));
+  const blockH = Math.max(2, Math.round(dh * px / 360));
+  const sw = Math.max(4, Math.floor(dw/blockW));
+  const sh = Math.max(4, Math.floor(dh/blockH));
+
+  offC.width=sw; offC.height=sh;
+
+  const vw=vid.videoWidth||640, vh=vid.videoHeight||480;
+  const cw=vw/zoom, ch=vh/zoom;
+  offX.drawImage(vid,(vw-cw)/2,(vh-ch)/2,cw,ch,0,0,sw,sh);
+
+  let id=offX.getImageData(0,0,sw,sh);
+  if(filter==='gb')    id=gbFilter(id);
+  else if(filter==='bw') id=bwFilter(id);
+  else if(filter==='vhs') id=vhsFilter(id,sw,sh);
+  else if(filter==='crt') id=crtFilter(id,sw,sh);
+  offX.putImageData(id,0,0);
+
+  ctx.imageSmoothingEnabled=false;
+  ctx.drawImage(offC,0,0,dw,dh);
+
+  // vignette
+  const g=ctx.createRadialGradient(dw/2,dh/2,dh*0.25,dw/2,dh/2,dh*0.85);
+  g.addColorStop(0,'rgba(0,0,0,0)');
+  g.addColorStop(1,'rgba(0,0,0,0.45)');
+  ctx.fillStyle=g; ctx.fillRect(0,0,dw,dh);
+
+  animId=requestAnimationFrame(render);
+}
+
+// ── Filters ──
+function gbFilter(id){
+  const d=id.data;
+  for(let i=0;i<d.length;i+=4){
+    const g=0.299*d[i]+0.587*d[i+1]+0.114*d[i+2];
+    const p=g<64?0:g<128?1:g<192?2:3;
+    d[i]=GB_PAL[p][0]; d[i+1]=GB_PAL[p][1]; d[i+2]=GB_PAL[p][2];
+  }
+  return id;
+}
+function bwFilter(id){
+  const d=id.data;
+  for(let i=0;i<d.length;i+=4){
+    const g=0.299*d[i]+0.587*d[i+1]+0.114*d[i+2];
+    const n=(Math.random()-0.5)*25;
+    const v=Math.min(255,Math.max(0,g+n));
+    d[i]=d[i+1]=d[i+2]=v;
+  }
+  return id;
+}
+function vhsFilter(id,w,h){
+  const d=id.data;
+  for(let y=0;y<h;y++){
+    const shift=Math.floor(Math.sin(y*0.15+Date.now()*0.001)*2);
+    for(let x=0;x<w;x++){
+      const i=(y*w+x)*4;
+      const sx=Math.max(0,Math.min(w-1,x+shift));
+      const si=(y*w+sx)*4;
+      d[i]=d[si];
+      if(y%3===0){ d[i]=Math.min(255,d[i]*1.08); d[i+1]*=0.92; d[i+2]*=0.88; }
+    }
+  }
+  return id;
+}
+function crtFilter(id,w,h){
+  const d=id.data;
+  for(let y=0;y<h;y++){
+    const sl=y%4===0;
+    for(let x=0;x<w;x++){
+      const i=(y*w+x)*4;
+      if(sl){ d[i]*=0.65; d[i+1]*=0.65; d[i+2]*=0.65; }
+      const c=x%3;
+      if(c===0){ d[i+1]*=0.8; d[i+2]*=0.8; }
+      else if(c===1){ d[i]*=0.8; d[i+2]*=0.8; }
+      else { d[i]*=0.8; d[i+1]*=0.8; }
+    }
+  }
+  return id;
+}
+
+// ── Setters ──
+function setPx(v){
+  px=v; hudPx.textContent=v+'px'; dpVal.textContent=v+'px';
+  dialValEl.textContent=v;
+  const idx=PX.indexOf(v);
+  dialAngle=[0,120,240,320][idx]||0;
+  notch.style.transform=`translateX(-50%) rotate(${dialAngle}deg)`;
+}
+function setFilter(f){
+  filter=f; hudF.textContent=f.toUpperCase();
+  document.querySelectorAll('.fBtn').forEach(b=>b.classList.toggle('on',b.dataset.f===f));
+}
+function setZoom(z){
+  zoom=z; hudZ.textContent=z+'x';
+  document.querySelectorAll('[data-zoom]').forEach(b=>b.classList.toggle('on',+b.dataset.zoom===z));
+}
+function setRatio(r){
+  ratio=r; wrap.className='';
+  if(r==='16:9') wrap.classList.add('ratio-169');
+  else if(r==='1:1') wrap.classList.add('ratio-11');
+  document.querySelectorAll('[data-ratio]').forEach(b=>b.classList.toggle('on',b.dataset.ratio===r));
+}
+
+// ── Photo ──
+function snap(){
+  if(!stream) return;
+  flash.classList.add('on');
+  setTimeout(()=>flash.classList.remove('on'),120);
+  const a=document.createElement('a');
+  a.download=`TOYCAM_${now()}.png`;
+  a.href=canvas.toDataURL('image/png');
+  a.click();
+  toast('📸 저장: TOYCAM_'+now()+'.png');
+}
+
+// ── Video ──
+function toggleRec(){
+  if(!stream) return;
+  recording ? stopRec() : startRec();
+}
+function startRec(){
+  chunks=[];
+  const cs=canvas.captureStream(30);
+  navigator.mediaDevices.getUserMedia({audio:true}).then(as=>
+    as.getAudioTracks().forEach(t=>cs.addTrack(t))
+  ).catch(()=>{});
+  const types=['video/mp4;codecs=avc1','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'];
+  let mime='';
+  for(const t of types) if(MediaRecorder.isTypeSupported(t)){mime=t;break;}
+  mediaRec=new MediaRecorder(cs,mime?{mimeType:mime}:{});
+  mediaRec.ondataavailable=e=>{ if(e.data.size>0) chunks.push(e.data); };
+  mediaRec.onstop=saveRec;
+  mediaRec.start(100);
+  recording=true;
+  recHud.classList.add('on');
+  recBtn.textContent='⏹';
+  toast('🔴 REC 시작');
+}
+function stopRec(){
+  mediaRec&&mediaRec.stop();
+  recording=false;
+  recHud.classList.remove('on');
+  recBtn.textContent='■';
+}
+function saveRec(){
+  const mime=mediaRec.mimeType||'video/webm';
+  const ext=mime.includes('mp4')?'mp4':'webm';
+  const blob=new Blob(chunks,{type:mime});
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement('a');
+  a.href=url; a.download=`TOYCAM_${now()}.${ext}`; a.click();
+  URL.revokeObjectURL(url);
+  toast('🎬 저장 완료!');
+}
+
+// ── Dial ──
+dialEl.addEventListener('mousedown',e=>{
+  dialDrag=true; dialY0=e.clientY; dialA0=dialAngle; e.preventDefault();
+});
+dialEl.addEventListener('touchstart',e=>{
+  dialDrag=true; dialY0=e.touches[0].clientY; dialA0=dialAngle; e.preventDefault();
+},{passive:false});
+window.addEventListener('mousemove',e=>{
+  if(!dialDrag)return;
+  let a=(dialA0+(dialY0-e.clientY)*3)%360; if(a<0)a+=360;
+  updateDial(a);
+});
+window.addEventListener('touchmove',e=>{
+  if(!dialDrag)return;
+  let a=(dialA0+(dialY0-e.touches[0].clientY)*3)%360; if(a<0)a+=360;
+  updateDial(a); e.preventDefault();
+},{passive:false});
+window.addEventListener('mouseup',()=>dialDrag=false);
+window.addEventListener('touchend',()=>dialDrag=false);
+
+function updateDial(a){
+  dialAngle=a;
+  notch.style.transform=`translateX(-50%) rotate(${a}deg)`;
+  const idx=a<90?0:a<180?1:a<270?2:3;
+  setPx(PX[idx]);
+}
+
+// ── D-pad ──
+document.getElementById('dpU').onclick=()=>{ const i=PX.indexOf(px); if(i>0) setPx(PX[i-1]); };
+document.getElementById('dpD').onclick=()=>{ const i=PX.indexOf(px); if(i<PX.length-1) setPx(PX[i+1]); };
+document.getElementById('dpL').onclick=()=>{ const i=PX.indexOf(px); if(i>0) setPx(PX[i-1]); };
+document.getElementById('dpR').onclick=()=>{ const i=PX.indexOf(px); if(i<PX.length-1) setPx(PX[i+1]); };
+
+// ── Buttons ──
+document.querySelectorAll('.fBtn').forEach(b=>b.onclick=()=>setFilter(b.dataset.f));
+document.querySelectorAll('[data-ratio]').forEach(b=>b.onclick=()=>setRatio(b.dataset.ratio));
+document.querySelectorAll('[data-zoom]').forEach(b=>b.onclick=()=>setZoom(+b.dataset.zoom));
+document.getElementById('snapBtn').onclick=snap;
+document.getElementById('recBtn').onclick=toggleRec;
+document.getElementById('flipBtn').onclick=()=>{
+  facing=facing==='environment'?'user':'environment';
+  startCam();
+  toast(facing==='user'?'전면 카메라':'후면 카메라');
+};
+document.getElementById('permAllowBtn').onclick=startCam;
+document.getElementById('errRetryBtn').onclick=startCam;
+document.getElementById('selBtn').onclick=()=>{ facing=facing==='environment'?'user':'environment'; startCam(); };
+document.getElementById('stBtn').onclick=snap;
+
+// ── Init ──
+setPx(8);
+</script>
+</body>
+</html>
